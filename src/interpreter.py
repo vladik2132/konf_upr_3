@@ -107,38 +107,75 @@ def validate_address(address: int, memory_size: int) -> None:
         )
 
 
-def execute_unary_minus(
-    instr: Instruction,
-    memory: list[int],
-) -> None:
-    """Execute ALU unary minus: mem[C] = -mem[mem[B]]."""
+def execute_load_const(instr: Instruction, memory: list[int]) -> None:
+    """Execute load_const and print before/after memory value."""
+    validate_address(instr.field_b, len(memory))
+    old_value = memory[instr.field_b]
+    memory[instr.field_b] = instr.field_c
+    print(
+        f"[load_const] mem[{instr.field_b}]: "
+        f"было {old_value} -> записано {instr.field_c}"
+    )
+
+
+def execute_read_mem(instr: Instruction, memory: list[int]) -> None:
+    """Execute read_mem and print source and copied value."""
+    mem_size = len(memory)
+    validate_address(instr.field_b, mem_size)
+    validate_address(instr.field_c, mem_size)
+    old_value = memory[instr.field_b]
+    copied_value = memory[instr.field_c]
+    memory[instr.field_b] = copied_value
+    print(
+        f"[read_mem] mem[{instr.field_b}]: "
+        f"было {old_value} -> скопировано {copied_value} "
+        f"из mem[{instr.field_c}]"
+    )
+
+
+def execute_write_mem(instr: Instruction, memory: list[int]) -> None:
+    """Execute write_mem and print source and copied value."""
+    mem_size = len(memory)
+    validate_address(instr.field_b, mem_size)
+    validate_address(instr.field_c, mem_size)
+    old_value = memory[instr.field_c]
+    copied_value = memory[instr.field_b]
+    memory[instr.field_c] = copied_value
+    print(
+        f"[write_mem] mem[{instr.field_c}]: "
+        f"было {old_value} -> скопировано {copied_value} "
+        f"из mem[{instr.field_b}]"
+    )
+
+
+def execute_unary_minus(instr: Instruction, memory: list[int]) -> None:
+    """Execute ALU unary minus and print original and changed values."""
     mem_size = len(memory)
     validate_address(instr.field_b, mem_size)
     target_address = memory[instr.field_b]
     validate_address(target_address, mem_size)
     validate_address(instr.field_c, mem_size)
-    memory[instr.field_c] = -memory[target_address]
+    old_value = memory[instr.field_c]
+    source_value = memory[target_address]
+    new_value = -source_value
+    memory[instr.field_c] = new_value
+    print(
+        f"[unary_minus] mem[{instr.field_c}]: "
+        f"было {old_value} -> изменено на {new_value} "
+        f"(исходное mem[{target_address}]={source_value})"
+    )
 
 
-def execute_instruction(
-    instr: Instruction,
-    memory: list[int],
-) -> None:
+def execute_instruction(instr: Instruction, memory: list[int]) -> None:
     """Execute a single decoded instruction on unified memory."""
-    mem_size = len(memory)
     if instr.field_a == OPCODE_LOAD_CONST:
-        validate_address(instr.field_b, mem_size)
-        memory[instr.field_b] = instr.field_c
+        execute_load_const(instr, memory)
         return
     if instr.field_a == OPCODE_READ_MEM:
-        validate_address(instr.field_b, mem_size)
-        validate_address(instr.field_c, mem_size)
-        memory[instr.field_b] = memory[instr.field_c]
+        execute_read_mem(instr, memory)
         return
     if instr.field_a == OPCODE_WRITE_MEM:
-        validate_address(instr.field_b, mem_size)
-        validate_address(instr.field_c, mem_size)
-        memory[instr.field_c] = memory[instr.field_b]
+        execute_write_mem(instr, memory)
         return
     if instr.field_a == OPCODE_UNARY_MINUS:
         execute_unary_minus(instr, memory)
@@ -146,14 +183,29 @@ def execute_instruction(
     raise ValueError(f"Неизвестный код операции: {instr.field_a}.")
 
 
-def run_program(binary_data: bytes) -> list[int]:
-    """Run main fetch-decode-execute loop over unified memory."""
+def run_program(binary_data: bytes) -> tuple[list[int], list[int]]:
+    """Run fetch-decode-execute loop and return initial/final memory."""
     memory = [ZERO] * MEMORY_SIZE
     program_length = load_program_into_memory(binary_data, memory)
+    initial_memory = list(memory)
     for pc in range(program_length):
         instruction = decode_word(memory[pc])
         execute_instruction(instruction, memory)
-    return memory
+    return initial_memory, memory
+
+
+def print_range_summary(
+    initial_memory: list[int],
+    final_memory: list[int],
+    start: int,
+    end: int,
+) -> None:
+    """Print initial and final memory values for the dumped range."""
+    print(f"Итог диапазона {start}:{end}:")
+    for address in range(start, end + STEP_ONE):
+        before = initial_memory[address]
+        after = final_memory[address]
+        print(f"  mem[{address}]: было {before} -> стало {after}")
 
 
 def save_memory_dump_xml(
@@ -203,8 +255,9 @@ def main() -> None:
     try:
         start, end = parse_memory_range(args.mem_range)
         binary_data = args.binary_path.read_bytes()
-        memory = run_program(binary_data)
+        initial_memory, memory = run_program(binary_data)
         save_memory_dump_xml(memory, start, end, args.dump_path)
+        print_range_summary(initial_memory, memory, start, end)
     except (OSError, ValueError, IndexError) as exc:
         sys.exit(f"Ошибка: {exc}")
 
